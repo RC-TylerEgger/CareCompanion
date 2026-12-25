@@ -1,12 +1,13 @@
 import { AudioSession } from '@livekit/react-native';
+import { permissions } from '@livekit/react-native-webrtc';
 import { useRouter } from 'expo-router';
 import { useLocalSearchParams } from 'expo-router';
 import { ConnectionState, Room, RoomEvent } from 'livekit-client';
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { isPatientIdentity } from '@care/shared';
+import { isPatientIdentity, leavesAfterPatient } from '@care/shared';
 
 import { Button } from '@/components/ui';
 import { fetchCaregiverConnection, friendlyError } from '@/lib/api';
@@ -14,6 +15,9 @@ import { useCircle } from '@/providers/CircleProvider';
 import { colors, fontSizes, spacing } from '@/theme';
 
 type CallStatus = 'connecting' | 'waiting' | 'connected' | 'ended' | 'error';
+
+/** How long the patient must stay gone before this phone leaves the room too. */
+const LEAVE_AFTER_PATIENT_MS = 2_000;
 
 /**
  * Audio call with the patient. The caregiver joins the patient's LiveKit room; the voice
@@ -27,6 +31,7 @@ export default function Call() {
 
   const [status, setStatus] = useState<CallStatus>('connecting');
   const [error, setError] = useState<string | null>(null);
+  const [microphoneRefused, setMicrophoneRefused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const roomRef = useRef<Room | null>(null);
@@ -39,9 +44,19 @@ export default function Call() {
     const room = new Room();
     roomRef.current = room;
 
+    let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+    const isPatientPresent = () =>
+      [...room.remoteParticipants.values()].some((participant) => isPatientIdentity(participant.identity));
+
     const updatePresence = () => {
-      const patientPresent = [...room.remoteParticipants.values()].some((participant) => isPatientIdentity(participant.identity));
-      setStatus(patientPresent ? 'connected' : 'waiting');
+      setStatus(isPatientPresent() ? 'connected' : 'waiting');
+    };
+
+    const leaveIfPatientStillGone = () => {
+      const roomConnected = room.state === ConnectionState.Connected;
+      if (leavesAfterPatient({ patientPresent: isPatientPresent(), roomConnected })) {
+        void room.disconnect();
+      }
     };
 
     room
@@ -50,6 +65,8 @@ export default function Call() {
       .on(RoomEvent.ParticipantDisconnected, (participant) => {
         if (isPatientIdentity(participant.identity)) {
           setStatus('ended');
+          clearTimeout(leaveTimer);
+          leaveTimer = setTimeout(leaveIfPatientStillGone, LEAVE_AFTER_PATIENT_MS);
         }
       })
       .on(RoomEvent.Disconnected, () => {
@@ -60,6 +77,17 @@ export default function Call() {
 
     (async () => {
       try {
+        // Asked before joining, so the patient's phone never shows a call nobody can speak on.
+        const microphoneGranted = await permissions.request({ name: 'microphone' });
+        if (disposed) {
+          return;
+        }
+        if (!microphoneGranted) {
+          setMicrophoneRefused(true);
+          setError('The microphone is off for this app. Turn it on in your phone settings, then open this call again.');
+          setStatus('error');
+          return;
+        }
         const connection = await fetchCaregiverConnection(circle.id, requestId);
         await AudioSession.startAudioSession();
         await room.connect(connection.url, connection.token);
@@ -74,6 +102,7 @@ export default function Call() {
 
     return () => {
       disposed = true;
+      clearTimeout(leaveTimer);
       void room.disconnect();
       void AudioSession.stopAudioSession();
     };
@@ -115,6 +144,7 @@ export default function Call() {
         </Text>
       </View>
       <View style={styles.controls}>
+        {microphoneRefused ? <Button label="Open settings" onPress={() => void Linking.openSettings()} /> : null}
         {status === 'connected' || status === 'waiting' ? (
           <Button label={muted ? 'Unmute' : 'Mute'} variant="ghost" onPress={() => void toggleMute()} />
         ) : null}

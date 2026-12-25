@@ -1,0 +1,146 @@
+name: iOS simulator
+
+# Builds both apps in Release (JS bundle embedded, no Metro), launches each on an iOS
+# simulator and uploads a screenshot and logs. No repository secrets are used.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'apps/**'
+      - 'packages/shared/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.npmrc'
+      - '.github/workflows/ios-simulator.yml'
+      - 'scripts/ios-simulator-run.sh'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-simulator-${{ github.ref }}
+  cancel-in-progress: true
+
+# "shell: bash" makes GitHub run every step with -e -o pipefail, so "| tee" keeps failures.
+defaults:
+  run:
+    shell: bash
+
+env:
+  # Xcode selection: change this one line. Expo SDK 57 needs Xcode 26.4 or newer;
+  # 26.6 is the default on the macos-26 image.
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+  # Dummy values. The Xcode "Bundle React Native code and images" phase inlines them
+  # into main.jsbundle, so they must be set for the xcodebuild step.
+  EXPO_PUBLIC_SUPABASE_URL: https://example.invalid
+  EXPO_PUBLIC_SUPABASE_ANON_KEY: dummy-not-a-key
+  EXPO_NO_TELEMETRY: '1'
+  LANG: en_US.UTF-8
+
+jobs:
+  simulator:
+    name: ${{ matrix.app }}
+    runs-on: macos-26
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # scheme = app.config.ts "name"; prebuild names the Xcode project after it.
+          - app: companion
+            scheme: Companion
+            bundle_id: com.carecompanion.companion
+          - app: caregiver
+            scheme: Caregiver
+            bundle_id: com.carecompanion.caregiver
+    env:
+      LOG_DIR: ${{ github.workspace }}/ci-logs
+    steps:
+      - name: Check Xcode
+        run: |
+          if [ ! -d "$DEVELOPER_DIR" ]; then
+            echo "error: Xcode not found at $DEVELOPER_DIR. Installed:"
+            ls -d /Applications/Xcode*.app
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Toolchain versions
+        run: |
+          mkdir -p "$LOG_DIR"
+          {
+            xcodebuild -version
+            pod --version
+            node -v
+            pnpm -v
+            xcrun simctl list runtimes
+            xcrun simctl list devices available
+          } 2>&1 | tee "$LOG_DIR/toolchain.log"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile 2>&1 | tee "$LOG_DIR/pnpm-install.log"
+
+      - name: Expo prebuild
+        working-directory: apps/${{ matrix.app }}
+        env:
+          CI: '1'
+        run: npx expo prebuild --platform ios --no-install 2>&1 | tee "$LOG_DIR/prebuild.log"
+
+      - name: Pod install
+        working-directory: apps/${{ matrix.app }}/ios
+        run: pod install 2>&1 | tee "$LOG_DIR/pod-install.log"
+
+      # Code signing stays on: the simulator build is signed ad hoc ("Sign to Run
+      # Locally", no team or profile), which keeps the entitlements in the app.
+      # ARCHS=arm64: the runner is Apple silicon, so x86_64 would only add build time.
+      - name: Build (Release, iOS simulator)
+        working-directory: apps/${{ matrix.app }}/ios
+        run: |
+          xcodebuild \
+            -workspace "${{ matrix.scheme }}.xcworkspace" \
+            -scheme "${{ matrix.scheme }}" \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            ARCHS=arm64 \
+            build 2>&1 | tee "$LOG_DIR/xcodebuild.log"
+
+      - name: Launch on simulator
+        run: |
+          bash scripts/ios-simulator-run.sh \
+            "$RUNNER_TEMP/DerivedData/Build/Products/Release-iphonesimulator/${{ matrix.scheme }}.app" \
+            "${{ matrix.bundle_id }}" \
+            "$LOG_DIR" 2>&1 | tee "$LOG_DIR/simulator-run.log"
+
+      - name: Show build errors
+        if: failure()
+        run: |
+          if [ -f "$LOG_DIR/xcodebuild.log" ]; then
+            grep -n -E 'error:|BUILD FAILED|PhaseScriptExecution' "$LOG_DIR/xcodebuild.log" | head -n 100 || true
+          else
+            echo "No xcodebuild log: the job failed before the build step."
+          fi
+
+      - name: Upload screenshot and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-simulator-${{ matrix.app }}
+          path: ci-logs/
+          if-no-files-found: warn
+          retention-days: 14

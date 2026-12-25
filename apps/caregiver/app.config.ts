@@ -21,7 +21,7 @@ const config: ExpoConfig = {
     supportsTablet: true,
     infoPlist: {
       NSMicrophoneUsageDescription: 'Caregiver uses the microphone when you take a call from your family member.',
-      UIBackgroundModes: ['audio', 'voip', 'remote-notification'],
+      UIBackgroundModes: ['audio', 'remote-notification'],
     },
   },
   android: {

@@ -13,7 +13,7 @@ const config: ExpoConfig = {
     supportsTablet: true,
     infoPlist: {
       NSMicrophoneUsageDescription: 'Companion listens so it can talk with you and help you reach your family.',
-      UIBackgroundModes: ['audio', 'voip'],
+      UIBackgroundModes: ['audio'],
     },
   },
   android: {

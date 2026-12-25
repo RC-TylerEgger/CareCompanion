@@ -12,7 +12,8 @@
     "connect": "tsx src/main.ts connect",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "tsc --noEmit -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "smoke:backend": "tsx scripts/smoke-backend.ts"
   },
   "dependencies": {
     "@care/shared": "workspace:*",

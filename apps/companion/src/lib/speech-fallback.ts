@@ -19,6 +19,7 @@ export const FALLBACK_MESSAGES = {
   offline: 'The phone is not connected to the internet right now. Your family knows how to fix this. You are safe.',
   notPaired: 'This phone is almost ready. A family member just needs to finish setting it up.',
   agentMissing: 'I am having trouble starting up. Give me a moment and I will try again.',
+  microphoneRefused: 'A family member needs to turn on the microphone.',
 } as const;
 
 export function stopFallbackSpeech(): void {

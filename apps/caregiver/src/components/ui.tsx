@@ -22,7 +22,11 @@ export function Screen({ children, scroll = true, padded = true }: PropsWithChil
   return (
     <SafeAreaView style={styles.screen} edges={['left', 'right', 'bottom']}>
       {scroll ? (
-        <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+        >
           {content}
         </ScrollView>
       ) : (

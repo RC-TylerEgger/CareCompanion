@@ -125,7 +125,11 @@ export default function Settings() {
   const readOnly = !isOwner;
 
   return (
-    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+    >
       {readOnly ? (
         <Card tone="warning">
           <Body>Only the circle owner can change these settings. You can still read them.</Body>

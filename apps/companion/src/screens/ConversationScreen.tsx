@@ -5,6 +5,7 @@ import { BigButton } from '@/components/BigButton';
 import { Caption } from '@/components/Caption';
 import { PulseOrb } from '@/components/PulseOrb';
 import { useCompanionRoom } from '@/hooks/useCompanionRoom';
+import { FALLBACK_MESSAGES } from '@/lib/speech-fallback';
 import { MAX_FONT_SCALE, colors, fontSizes, spacing } from '@/theme';
 
 import { CallScreen } from './CallScreen';
@@ -61,7 +62,10 @@ export function ConversationScreen({ circleId, onRequestPairingCode }: Conversat
 
       <View style={styles.footer}>
         <PulseOrb state={room.agentState} connected={connected} />
-        {room.status === 'error' || room.status === 'ended' || room.status === 'not_paired' ? (
+        {room.status === 'error' ||
+        room.status === 'ended' ||
+        room.status === 'not_paired' ||
+        room.status === 'microphone_refused' ? (
           <BigButton label="Talk to me" onPress={room.retry} accessibilityHint="Starts the helper again" />
         ) : null}
       </View>
@@ -76,6 +80,7 @@ function statusHeadline(status: ReturnType<typeof useCompanionRoom>['status']): 
     case 'reconnecting':
       return 'One moment';
     case 'not_paired':
+    case 'microphone_refused':
       return 'Almost ready';
     case 'ended':
       return 'Goodbye for now';
@@ -93,6 +98,8 @@ function statusCaption(status: ReturnType<typeof useCompanionRoom>['status']): s
       return 'I am still here. Just a moment.';
     case 'not_paired':
       return 'A family member is finishing the set-up of this phone.';
+    case 'microphone_refused':
+      return FALLBACK_MESSAGES.microphoneRefused;
     case 'ended':
       return 'Press the button whenever you would like to talk.';
     case 'error':
